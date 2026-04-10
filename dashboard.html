@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Discord Message Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #1e1f22; color: #dcddde; padding: 24px; }
+    h1   { font-size: 18px; font-weight: 500; margin-bottom: 16px; color: #fff; }
+    #status { font-size: 12px; margin-bottom: 12px; color: #72767d; }
+    #status.connected    { color: #57f287; }
+    #status.disconnected { color: #ed4245; }
+    #feed { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+    .msg {
+      background: #2b2d31; border-radius: 8px; padding: 10px 14px;
+      border-left: 3px solid #5865f2;
+      animation: slide-in .2s ease;
+    }
+    .msg.edit { border-left-color: #faa61a; }
+    @keyframes slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
+    .meta  { font-size: 11px; color: #72767d; margin-bottom: 4px; }
+    .user  { color: #5865f2; font-weight: 500; margin-right: 6px; }
+    .body  { font-size: 14px; line-height: 1.5; word-break: break-word; }
+  </style>
+</head>
+<body>
+  <h1>Discord live feed</h1>
+  <p id="status">Connecting…</p>
+  <div id="feed"></div>
+
+  <script>
+    const WS_URL = "ws://localhost:8765";
+    const feed   = document.getElementById("feed");
+    const status = document.getElementById("status");
+    const MAX_MESSAGES = 200;
+
+    function addMessage(data, isEdit = false) {
+      const el = document.createElement("div");
+      el.className = "msg" + (isEdit ? " edit" : "");
+
+      const ts = new Date(data.timestamp).toLocaleTimeString();
+      el.innerHTML = `
+        <div class="meta">
+          <span class="user">${escHtml(data.username)}</span>
+          #${escHtml(data.channel || "?")}
+          &nbsp;·&nbsp; ${ts}
+          ${isEdit ? "<em>(edited)</em>" : ""}
+        </div>
+        <div class="body">${escHtml(data.content || "")}</div>
+      `;
+      feed.prepend(el);
+
+      // cap DOM size
+      while (feed.children.length > MAX_MESSAGES) feed.lastChild.remove();
+    }
+
+    function escHtml(str) {
+      return String(str)
+        .replace(/&/g,"&amp;").replace(/</g,"&lt;")
+        .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    function connect() {
+      const ws = new WebSocket(WS_URL);
+
+      ws.onopen = () => {
+        status.textContent = "Connected — live";
+        status.className   = "connected";
+      };
+
+      ws.onmessage = ({ data }) => {
+        const { type, data: payload } = JSON.parse(data);
+        if (type === "history") {
+          // Render newest-first history
+          payload.forEach(m => addMessage(m));
+        } else if (type === "message") {
+          addMessage(payload);
+        } else if (type === "message" && payload.event === "edit") {
+          addMessage(payload, true);
+        }
+      };
+
+      ws.onclose = () => {
+        status.textContent = "Disconnected — reconnecting in 3 s…";
+        status.className   = "disconnected";
+        setTimeout(connect, 3000);
+      };
+
+      ws.onerror = (err) => console.error("WS error:", err);
+    }
+
+    connect();
+  </script>
+</body>
+</html>
